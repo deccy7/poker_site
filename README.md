@@ -18,7 +18,8 @@ Open http://localhost:3000. By default only your own computer can connect.
 4. The last player with chips wins. The host can then choose **Play again**.
 
 If someone disconnects, their hands are folded and they still pay blinds until they return.
-If someone runs out of time, they check or fold, then sit out until they press **I'm back**.
+If someone runs out of time, they check or fold. After two missed turns in a row they sit out until they press **I'm back**.
+If everyone is away or disconnected, the game and the blind clock pause until someone returns.
 **Move seat** copies a private link that opens your seat on another device. Don't share it.
 
 ## Host it
