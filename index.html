@@ -366,8 +366,8 @@ function renderGame() {
   seenBoard = S.board.length;
 
   const actor = S.players.find(p => p.id === S.actor);
-  $('msg').textContent = S.result ? S.result.map(r => r.text).join('. ')
-    : S.phase === 'paused' ? 'Game paused by the host' : S.phase === 'waiting' ? 'Waiting for players to reconnect'
+  $('msg').textContent = S.phase === 'paused' ? 'Game paused by the host' : S.phase === 'waiting' ? 'Paused until someone is back'
+    : S.result ? S.result.map(r => r.text).join('. ')
     : S.pauseWanted ? 'Pausing after this hand' : S.phase === 'runout' ? 'All in' : '';
 
   // Seats: you at the bottom, everyone else clockwise
