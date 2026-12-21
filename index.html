@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Poker table</title>
+<title>Poker for Jokers</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23125a3c'/%3E%3Ctext x='16' y='24' font-size='23' text-anchor='middle' fill='%23fff'%3E%E2%99%A0%3C/text%3E%3C/svg%3E">
 <style>
 :root {
@@ -44,6 +44,7 @@ label input { margin-top: 4px; color: var(--ink); font-size: 16px; }
 #joinCode { text-transform: uppercase; letter-spacing: .2em; }
 
 /* lobby */
+.brand { font-size: 30px; margin-bottom: 22px; }
 #lobby { max-width: 980px; margin: 0 auto; padding: 32px 20px 60px; }
 .lobbyhead { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 20px; }
 .lobbyhead .code { font: 600 42px/1 Georgia, serif; letter-spacing: .12em; color: var(--brass); }
@@ -154,8 +155,8 @@ dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700
 <body>
 
 <main id="entry" hidden>
-  <h1>Texas Hold’em with friends</h1>
-  <p>One table, up to nine players, last one standing wins.</p>
+  <h1>Poker for Jokers</h1>
+  <p>Texas Hold’em with friends. One table, up to nine players, last one standing wins.</p>
   <form id="entryForm">
     <label>Your nickname<input id="nick" maxlength="14" required autocomplete="off"></label>
     <label>Room code<input id="joinCode" maxlength="6" autocomplete="off" autocapitalize="characters"></label>
@@ -165,6 +166,7 @@ dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700
 </main>
 
 <main id="lobby" hidden>
+  <h1 class="brand">Poker for Jokers</h1>
   <div class="lobbyhead">
     <div><span class="muted">Room code</span><div class="code" id="lobbyCode"></div></div>
     <button id="copyInvite">Copy invite link</button>
@@ -395,7 +397,7 @@ function renderGame() {
   });
   $('seats').replaceChildren(...nodes);
   renderBar(me, actor);
-  document.title = S.options ? 'Your turn! Poker table' : 'Poker table';
+  document.title = S.options ? 'Your turn! Poker for Jokers' : 'Poker for Jokers';
   if (S.status === 'finished' && !finishedShown) { finishedShown = true; showPlaces(); }
 }
 
@@ -464,7 +466,7 @@ $('standings').onclick = showPlaces; $('closePlaces').onclick = () => $('places'
 $('again').onclick = () => send('again');
 
 function render() {
-  if (S.status === 'lobby') { finishedShown = false; seenHand = 0; if ($('places').open) $('places').close(); document.title = 'Poker table'; renderLobby(); }
+  if (S.status === 'lobby') { finishedShown = false; seenHand = 0; if ($('places').open) $('places').close(); document.title = 'Poker for Jokers'; renderLobby(); }
   else renderGame();
   tick();
 }
