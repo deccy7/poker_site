@@ -101,10 +101,22 @@ test('antes are collected from everyone', () => {
   const { g } = rig({ a: 5000, b: 5000, c: 5000 }, [100, 200, 20]);
   assert.equal(g.pot(), 360); assert.equal(g.options(g.get('a')).toCall, 200);
 });
-test('timeout checks when free, otherwise folds, then player sits out', () => {
+test('timeout folds, and a second miss in a row sits the player out', () => {
   const w = rig({ a: 1000, b: 1000 }); const g = w.g, first = g.actorId;
-  w.tick(); assert.equal(g.get(first).folded, true); assert.equal(g.get(first).away, true);
+  w.tick(); assert.equal(g.get(first).folded, true); assert.equal(g.get(first).away, false);
+  while (!g.get(first).away) w.tick();
   g.back(first); assert.equal(g.get(first).away, false);
+});
+test('game and blind clock pause when everyone is idle, and resume', () => {
+  const w = world({}, ['a', 'b', 'c']), g = w.g; g.start('a');
+  let n = 0; while (g.phase !== 'waiting') { assert(w.tick()); assert(++n < 100); }
+  assert(g.handNo <= 4, 'dealt ' + g.handNo); const e = g.elapsed(), hand = g.handNo;
+  w.wait(3600000); assert(!w.tick()); assert.equal(g.elapsed(), e); assert.equal(g.handNo, hand);
+  g.back('a'); assert.equal(g.phase, 'betting'); assert.equal(g.handNo, hand + 1);
+});
+test('one player away: game carries on for the others', () => {
+  const w = rig({ a: 1000, b: 1000, c: 1000 }), g = w.g; g.get('a').away = true;
+  w.tick(); assert.equal(g.get('a').folded, true); act(g, 'fold'); w.tick(); assert.equal(g.phase, 'betting'); assert.equal(g.handNo, 2);
 });
 test('disconnected player folds and can come back', () => {
   const w = rig({ a: 1000, b: 1000, c: 1000 }); const g = w.g;
@@ -177,7 +189,7 @@ test('2,000 random tournaments: chips always add up and one winner remains', () 
       } else {
         const b = g.players.find(p => !p.out && !p.stack && p.offerUntil > g.now());
         if (b && Math.random() < 0.5) g.rebuy(b.id, Math.random() < 0.7);
-        else if (g.phase === 'waiting') g.players.forEach(q => g.setConnected(q.id, true));
+        else if (g.phase === 'waiting') g.players.forEach(q => { g.setConnected(q.id, true); g.back(q.id); });
         else w.tick();
       }
       assert(g.players.every(p => p.stack >= 0 && Number.isInteger(p.stack)));
