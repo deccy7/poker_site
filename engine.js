@@ -21,6 +21,8 @@ const DEFAULTS = {
 const MAX_PLAYERS = 9;
 const REBUY_DECISION_MS = 20000;
 const DISCONNECT_GRACE_MS = 5000;
+const AWAY_ACT_MS = 3000;
+const MISSES_BEFORE_AWAY = 2; // turns in a row a player can miss before sitting out
 
 // ---------- cards ----------
 const RANKS = '23456789TJQKA';
@@ -168,7 +170,7 @@ class Game {
 
   freshPlayer(p) {
     Object.assign(p, {
-      stack: this.settings.startChips, out: false, rebuys: 0, offerUntil: 0, away: false,
+      stack: this.settings.startChips, out: false, rebuys: 0, offerUntil: 0, away: false, missed: 0,
       inHand: false, folded: false, bet: 0, total: 0, acted: false, betAtAct: 0,
       cards: [], shown: false, label: '', startStack: 0,
     });
@@ -227,6 +229,7 @@ class Game {
     const p = this.get(id);
     if (!p || p.connected === on) return;
     p.connected = on;
+    if (on) { p.away = false; p.missed = 0; }
     if (id === this.actorId && this.phase === 'betting') {
       if (on) this.armTurn();
       else this.after(Math.min(DISCONNECT_GRACE_MS, this.deadline - this.now()), () => this.autoAct());
@@ -296,7 +299,7 @@ class Game {
     const p = this.get(id);
     if (!p || p.out || p.stack || p.offerUntil <= this.now()) throw new Error('The rebuy is no longer available.');
     p.offerUntil = 0;
-    if (accept) { p.stack = this.settings.startChips; p.rebuys++; p.away = false; p.label = 'Rebuy'; }
+    if (accept) { p.stack = this.settings.startChips; p.rebuys++; p.away = false; p.missed = 0; p.label = 'Rebuy'; }
     if (this.phase === 'between') this.nextHand();
     this.onChange();
   }
@@ -324,7 +327,8 @@ class Game {
       this.onChange();
       return;
     }
-    if (this.pauseWanted || !live.some(p => p.connected)) {
+    // With nobody at the table, stop dealing until someone returns.
+    if (this.pauseWanted || !live.some(p => p.connected && !p.away)) {
       this.phase = this.pauseWanted ? 'paused' : 'waiting';
       this.stopClock();
       this.onChange();
@@ -407,7 +411,7 @@ class Game {
     }
     let ms = this.deadline - this.now();
     if (!p.connected) ms = Math.min(ms, DISCONNECT_GRACE_MS);
-    if (p.away) ms = Math.min(ms, 1000);
+    if (p.away) ms = Math.min(ms, AWAY_ACT_MS);
     this.after(ms, () => this.autoAct());
   }
 
@@ -415,7 +419,8 @@ class Game {
     const p = this.get(this.actorId);
     if (!p || this.phase !== 'betting') return;
     const free = this.options(p).toCall === 0;
-    if (p.connected) p.away = true; // ran out of time: sit out until they press "I'm back"
+    // Missed too many turns in a row: sit out until they press "I'm back"
+    if (p.connected && ++p.missed >= MISSES_BEFORE_AWAY) p.away = true;
     this.apply(p, p.connected && free ? 'check' : 'fold');
   }
 
@@ -423,7 +428,9 @@ class Game {
     const p = this.get(id);
     if (!p) return;
     p.away = false;
-    if (id === this.actorId && this.phase === 'betting') this.armTurn();
+    p.missed = 0;
+    if (this.phase === 'waiting') this.nextHand();
+    else if (id === this.actorId && this.phase === 'betting') this.armTurn();
     this.onChange();
   }
 
@@ -449,6 +456,7 @@ class Game {
       if (!Number.isInteger(amount) || amount < o.min || amount > o.max) throw new Error(`Raise to between ${o.min} and ${o.max}.`);
     }
     p.away = false;
+    p.missed = 0;
     this.apply(p, type, amount);
   }
 
