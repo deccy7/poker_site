@@ -92,7 +92,7 @@ label input { margin-top: 4px; color: var(--ink); font-size: 16px; }
 .card u { text-decoration: none; position: absolute; right: 8%; bottom: 5%; font-size: calc(var(--cw) * .64); line-height: 1; }
 .hole .card u { bottom: auto; top: 4%; right: 7%; font-size: calc(var(--cw) * .48); }
 .card.back { background: repeating-linear-gradient(45deg, #7b1f2b 0 4px, #912a37 4px 8px); border: 3px solid var(--card); }
-.card.new { animation: deal .28s ease-out backwards; }
+.card.new { animation: deal .5s ease-out backwards; }
 @keyframes deal { from { opacity: 0; transform: translateY(-24px); } }
 .seat { position: absolute; transform: translate(-50%, -50%); width: clamp(92px, 12.5vw, 138px); z-index: 3; text-align: center; }
 .seat .hole { display: flex; justify-content: center; gap: 3px; height: calc(var(--cw) * .95); --cw: clamp(28px, min(4vw, 6.6vh), 48px); }
@@ -131,6 +131,7 @@ dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700
   #levels input { padding: 4px 6px; } #levels td { padding: 3px 2px; }
   #top { padding: 7px 12px; gap: 4px 16px; } #top .stat b { font-size: 15px; }
   #top .tools { width: 100%; margin: 2px 0 0; } #top .tools button { flex: 1; padding: 3px 4px; font-size: 13px; }
+  #top .tools #sound { flex: 0 0 38px; }
   #bar { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); min-height: 128px; gap: 8px; }
   #actions { width: 100%; gap: 8px; } #actions button { flex: 1; min-width: 0; padding: 6px; }
   #sizing { width: 100%; gap: 6px; } #sizing input[type=range] { flex: 1; width: 40px; min-width: 60px; } #sizing input[type=number] { width: 84px; padding: 6px; } #sizing button { padding: 4px 9px; }
@@ -199,6 +200,7 @@ dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700
     <div class="stat"><small id="nextLabel">Next level</small><b id="next"></b></div>
     <div class="stat"><small>Players left</small><b id="left"></b></div>
     <div class="tools">
+      <button class="small" id="sound"></button>
       <button class="small" id="pause">Pause</button>
       <button class="small" id="standings">Standings</button>
       <button class="small" id="copyInvite2">Invite</button>
@@ -234,7 +236,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
-let code = '', token = '', S = null, at = 0, stream = null, sizedTurn = -1, settingsKey = '', seenBoard = 0, seenHand = 0, finishedShown = false;
+let code = '', token = '', S = null, at = 0, stream = null, sizedTurn = -1, settingsKey = '', seenHand = 0, boardAt = [], dealAt = 0, dealOrder = [], finishedShown = false;
 
 function toast(text, ok) {
   const t = $('toast'); t.textContent = text; t.className = ok ? 'ok' : ''; t.hidden = false;
@@ -259,7 +261,7 @@ function enter(c, t) {
   history.replaceState(null, '', location.pathname + '#' + code);
   if (stream) stream.close();
   stream = new EventSource(`/events?code=${code}&token=${token}`);
-  stream.onmessage = e => { S = JSON.parse(e.data); at = performance.now(); $('toast').hidden = $('toast').textContent.startsWith('Reconnecting') || $('toast').hidden; render(); };
+  stream.onmessage = e => { const prev = S; S = JSON.parse(e.data); noteDeal(prev); playSounds(prev); at = performance.now(); $('toast').hidden = $('toast').textContent.startsWith('Reconnecting') || $('toast').hidden; render(); };
   stream.addEventListener('removed', () => { leave('The host removed you from this game.'); });
   stream.onerror = () => {
     toast('Reconnecting…');
@@ -353,11 +355,68 @@ function renderLobby() {
   $('settingsRow').hidden = !host;
 }
 
+// ---- dealing and sound ----
+const DEAL_GAP = 130, BOARD_GAP = 230; // milliseconds between cards; DEAL_GAP matches dealCard in engine.js
+function noteDeal(prev) {
+  const now = performance.now(), long = -1e6;
+  if (S.handNo !== seenHand) {
+    seenHand = S.handNo; boardAt = [];
+    const ps = S.players.filter(p => p.cards.length), b = ps.findIndex(p => p.id === S.button);
+    dealOrder = [...ps.slice(b + 1), ...ps.slice(0, b + 1)].map(p => p.id); // starts left of the dealer
+    dealAt = prev ? now : long; // no replay after a page refresh
+  }
+  let n = 0;
+  while (boardAt.length < S.board.length) boardAt.push(prev ? now + n++ * BOARD_GAP : long);
+}
+let audio = null, muted = store.get('muted') === '1';
+function wake() {
+  if (muted) return;
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch {}
+}
+addEventListener('pointerdown', wake); addEventListener('keydown', wake); // browsers only allow sound after a tap
+function tone(freq, at, len, vol, type = 'sine') {
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len);
+}
+function swish(at, vol = .16) { // a card sliding across the felt
+  const len = .09, buf = audio.createBuffer(1, audio.sampleRate * len, audio.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  f.type = 'bandpass'; f.frequency.value = 2600; g.gain.value = vol; s.buffer = buf;
+  s.connect(f).connect(g).connect(audio.destination); s.start(audio.currentTime + at);
+}
+const sounds = {
+  chips(n = 3) { for (let i = 0; i < n; i++) { tone(3100 + (i % 3) * 420, i * .055, .06, .05, 'triangle'); tone(4700, i * .055, .03, .025); } },
+  knock() { tone(170, 0, .08, .3); tone(150, .13, .08, .25); },
+  turn() { tone(660, 0, .22, .1); tone(880, .14, .35, .1); },
+  win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, .25 + i * .11, .4, .08)); },
+};
+function playSounds(prev) {
+  if (!prev || muted || !audio || audio.state !== 'running' || S.status === 'lobby') return;
+  if (S.handNo !== prev.handNo) {
+    for (let i = 0; i < dealOrder.length * 2; i++) swish(i * DEAL_GAP / 1000, .1);
+  } else {
+    for (let i = prev.board.length; i < S.board.length; i++) swish((i - prev.board.length) * BOARD_GAP / 1000, .2);
+    const was = id => prev.players.find(p => p.id === id) || {};
+    if (S.players.some(p => p.bet > was(p.id).bet)) sounds.chips();
+    else if (S.players.some(p => p.label === 'Check' && was(p.id).label !== 'Check')) sounds.knock();
+    else if (S.players.some(p => p.folded && !was(p.id).folded)) swish(0, .12);
+    if (S.result && !prev.result) { sounds.chips(7); if (S.result.some(r => r.id === S.you)) sounds.win(); }
+  }
+  if (S.options && (!prev.options || prev.turn !== S.turn)) sounds.turn();
+}
+function showMute() { const t = muted ? 'Turn sound on' : 'Turn sound off'; $('sound').textContent = muted ? '🔇' : '🔊'; $('sound').title = t; $('sound').setAttribute('aria-label', t); }
+$('sound').onclick = () => { muted = !muted; store.set('muted', muted ? '1' : '0'); showMute(); wake(); if (!muted && audio) sounds.chips(); };
+showMute();
+
 // ---- table ----
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' }, WORD = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' };
-function card(c, isNew, delay) {
+function card(c, landsAt) { // landsAt: when the card's deal animation starts
+  const delay = landsAt - performance.now(), isNew = delay > -500;
   const e = el('div', 'card' + (c ? ('hd'.includes(c[1]) ? ' red' : '') : ' back') + (isNew ? ' new' : ''));
-  if (delay) e.style.animationDelay = delay + 'ms';
+  if (isNew) e.style.animationDelay = delay + 'ms';
   if (c) { const r = c[0] === 'T' ? '10' : c[0]; e.append(el('i', '', r), el('u', '', SUIT[c[1]])); e.setAttribute('role', 'img'); e.setAttribute('aria-label', `${r} of ${WORD[c[1]]}`); }
   return e;
 }
@@ -371,10 +430,7 @@ function renderGame() {
   $('pause').hidden = S.you !== S.host || S.status !== 'running'; $('pause').textContent = S.pauseWanted ? 'Resume' : 'Pause';
   $('pot').textContent = S.pot ? 'Pot ' + fmt(S.pot) : '';
 
-  const newHand = S.handNo !== seenHand;
-  if (newHand) { seenBoard = 0; seenHand = S.handNo; }
-  $('board').replaceChildren(...S.board.map((c, i) => card(c, i >= seenBoard, (i - seenBoard) * 110)));
-  seenBoard = S.board.length;
+  $('board').replaceChildren(...S.board.map((c, i) => card(c, boardAt[i])));
 
   const actor = S.players.find(p => p.id === S.actor);
   $('msg').textContent = S.phase === 'paused' ? 'Game paused by the host' : S.phase === 'waiting' ? 'Paused until someone is back'
@@ -389,7 +445,7 @@ function renderGame() {
     const mine = p.id === S.you, won = S.result && S.result.some(r => r.id === p.id);
     const seat = el('div', 'seat' + (mine ? ' me' : '') + (p.id === S.actor ? ' acting' : '') + (p.folded ? ' fold' : '') + (won ? ' won' : '') + (!p.connected ? ' gone' : ''));
     place(seat, a, portrait ? 38 : 42, portrait ? 41 : 38);
-    const hole = el('div', 'hole'); hole.append(...p.cards.map((c, k) => card(c, newHand, k * 90)));
+    const hole = el('div', 'hole'); hole.append(...p.cards.map((c, k) => card(c, dealAt + (k * dealOrder.length + dealOrder.indexOf(p.id)) * DEAL_GAP)));
     const pod = el('div', 'pod');
     pod.append(el('div', 'name', p.name), el('div', 'stack', p.stack ? fmt(p.stack) : p.inHand && !S.result ? 'All in' : '0'),
       el('div', 'label', !p.connected ? 'Disconnected' : p.away ? 'Sitting out' : !p.inHand ? (p.stack ? 'Next hand' : 'Out of chips') : p.label));
