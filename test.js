@@ -7,11 +7,12 @@ const test = (name, fn) => { fn(); count++; console.log('ok  ' + name); };
 const h = s => s.split(' ');
 
 // Fake clock, so whole tournaments run instantly
-function world(settings, names) {
+const INSTANT = { dealCard: 0, dealSettle: 0, street: 0 }; // most tests act straight away
+function world(settings, names, pace = INSTANT) {
   let t = 1e6;
   const jobs = [];
   const g = new Game({
-    settings, now: () => t,
+    settings, pace, now: () => t,
     schedule: (fn, ms) => { const j = { at: t + ms, fn }; jobs.push(j); return () => { const i = jobs.indexOf(j); if (i >= 0) jobs.splice(i, 1); }; },
   });
   names.forEach(n => { g.addPlayer(n, n); g.setConnected(n, true); });
@@ -114,6 +115,13 @@ test('game and blind clock pause when everyone is idle, and resume', () => {
   w.wait(3600000); assert(!w.tick()); assert.equal(g.elapsed(), e); assert.equal(g.handNo, hand);
   g.back('a'); assert.equal(g.phase, 'betting'); assert.equal(g.handNo, hand + 1);
 });
+test('table pauses for the deal and between streets, and refuses actions meanwhile', () => {
+  const w = world({}, ['a', 'b'], {}), g = w.g, t0 = g.now(); g.start('a');
+  assert.equal(g.phase, 'dealing'); assert.equal(g.view('a').options, null); assert.throws(() => g.act('a', 'fold', 0, g.turn));
+  w.tick(); assert.equal(g.phase, 'betting'); assert.equal(g.now() - t0, 1020);
+  act(g, 'call'); act(g, 'check'); assert.equal(g.phase, 'dealing'); assert.equal(g.board.length, 0); assert.equal(g.get('a').bet, 30);
+  w.tick(); assert.equal(g.phase, 'betting'); assert.equal(g.board.length, 3); assert.equal(g.get('a').bet, 0);
+});
 test('one player away: game carries on for the others', () => {
   const w = rig({ a: 1000, b: 1000, c: 1000 }), g = w.g; g.get('a').away = true;
   w.tick(); assert.equal(g.get('a').folded, true); act(g, 'fold'); w.tick(); assert.equal(g.phase, 'betting'); assert.equal(g.handNo, 2);
@@ -167,7 +175,7 @@ test('2,000 random tournaments: chips always add up and one winner remains', () 
   let hands = 0;
   for (let n = 0; n < 2000; n++) {
     const size = 2 + (n % 8);
-    const w = world({ startChips: 1500 }, Array.from({ length: size }, (_, i) => 'p' + i)), g = w.g;
+    const w = world({ startChips: 1500 }, Array.from({ length: size }, (_, i) => 'p' + i), n % 2 ? INSTANT : undefined), g = w.g;
     g.start('p0');
     let steps = 0, lastBb = null, lastHand = 0;
     while (g.status === 'running') {
