@@ -169,7 +169,7 @@ dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700
   <h1 class="brand">Poker for Jokers</h1>
   <div class="lobbyhead">
     <div><span class="muted">Room code</span><div class="code" id="lobbyCode"></div></div>
-    <button id="copyInvite">Copy invite link</button>
+    <div class="row" style="margin:0"><button id="copyCode">Copy code</button><button id="copyInvite" class="main">Copy invite</button></div>
   </div>
   <div class="cols">
     <section>
@@ -256,7 +256,7 @@ function show(id) { for (const s of ['entry', 'lobby', 'game']) $(s).hidden = s 
 function enter(c, t) {
   code = c; token = t;
   store.set('seat-' + code, token);
-  history.replaceState(null, '', '#' + code);
+  history.replaceState(null, '', location.pathname + '#' + code);
   if (stream) stream.close();
   stream = new EventSource(`/events?code=${code}&token=${token}`);
   stream.onmessage = e => { S = JSON.parse(e.data); at = performance.now(); $('toast').hidden = $('toast').textContent.startsWith('Reconnecting') || $('toast').hidden; render(); };
@@ -288,9 +288,18 @@ $('entryForm').onsubmit = e => {
 $('create').onclick = () => { if ($('nick').reportValidity()) join('/api/create', { name: $('nick').value }); };
 
 async function copy(text, done) {
-  try { await navigator.clipboard.writeText(text); toast(done, true); } catch { window.prompt('Copy this link:', text); }
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    // Older or locked-down browsers: copy from a temporary text box instead
+    const t = el('textarea'); t.value = text; t.style.cssText = 'position:fixed;top:0;opacity:0';
+    document.body.append(t); t.select();
+    try { ok = document.execCommand('copy'); } catch {}
+    t.remove();
+  }
+  if (ok) toast(done, true); else window.prompt('Copy this:', text);
 }
-const invite = () => copy(location.origin + '/#' + code, 'Invite link copied.');
+const invite = () => copy(`Join my Poker for Jokers game: ${location.origin}/?room=${code}\nRoom code: ${code}`, `Invite copied, with room code ${code}.`);
+$('copyCode').onclick = () => copy(code, `Room code ${code} copied.`);
 $('copyInvite').onclick = $('copyInvite2').onclick = invite;
 $('copySeat').onclick = () => copy(`${location.origin}/#${code}.${token}`, 'Private seat link copied. Open it on your other device and do not share it.');
 
@@ -485,7 +494,7 @@ addEventListener('resize', () => { if (S && S.status !== 'lobby') renderGame(); 
 
 function boot() {
   const [c, t] = location.hash.slice(1).split('.');
-  const room = (c || '').toUpperCase(), saved = t || (room && store.get('seat-' + room));
+  const room = (c || new URLSearchParams(location.search).get('room') || '').toUpperCase(), saved = t || (room && store.get('seat-' + room));
   $('nick').value = store.get('nick') || ''; $('joinCode').value = room;
   if (room && saved) enter(room, saved); else show('entry');
 }
