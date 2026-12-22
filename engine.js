@@ -22,6 +22,15 @@ const MAX_PLAYERS = 9;
 const REBUY_DECISION_MS = 20000;
 const DISCONNECT_GRACE_MS = 5000;
 const AWAY_ACT_MS = 3000;
+// Table speed in milliseconds. Raise these to slow the game down.
+const PACE = {
+  dealCard: 130,     // gap between cards as hands are dealt (index.html uses the same number)
+  dealSettle: 500,   // pause after the deal, before the first player acts
+  street: 1300,      // pause after the last bet, before the next card
+  runout: 3000,      // gap between cards when everyone is all in
+  foldedWin: 5000,   // time to see who won when everyone else folded
+  showdown: 9000,    // time to see the hands at a showdown
+};
 const MISSES_BEFORE_AWAY = 2; // turns in a row a player can miss before sitting out
 
 // ---------- cards ----------
@@ -138,7 +147,8 @@ function cleanSettings(input, base = DEFAULTS) {
 
 // ---------- game ----------
 class Game {
-  constructor({ settings, onChange, now, schedule } = {}) {
+  constructor({ settings, onChange, now, schedule, pace } = {}) {
+    this.pace = { ...PACE, ...pace };
     this.settings = cleanSettings(settings);
     this.onChange = onChange || (() => {});
     this.now = now || Date.now;
@@ -152,7 +162,7 @@ class Game {
     if (this.cancel) this.cancel();
     this.cancel = null;
     this.status = 'lobby';   // lobby | running | finished
-    this.phase = null;       // betting | runout | between | paused | waiting
+    this.phase = null;       // dealing | betting | runout | between | paused | waiting
     this.pauseWanted = false;
     this.clockBase = 0;
     this.clockSince = null;
@@ -196,6 +206,15 @@ class Game {
   after(ms, fn) {
     if (this.cancel) this.cancel();
     this.cancel = this.schedule(() => { this.cancel = null; fn(); }, Math.max(0, ms));
+  }
+
+  // Hold the table still for a moment, then carry on
+  hold(ms, fn) {
+    if (ms <= 0) return fn();
+    this.phase = 'dealing';
+    this.actorId = null;
+    this.after(ms, fn);
+    this.onChange();
   }
 
   // --- joining ---
@@ -365,9 +384,11 @@ class Game {
     this.currentBet = bb;
     this.lastRaise = bb;
     for (let r = 0; r < 2; r++) for (let k = 0; k < live.length; k++) at(k - 1).cards.push(this.deck.pop());
-    this.phase = 'betting';
-    this.actorId = null;
-    this.advance(big);
+    this.hold(live.length * 2 * this.pace.dealCard + this.pace.dealSettle, () => {
+      this.phase = 'betting';
+      this.actorId = null;
+      this.advance(big);
+    });
   }
 
   put(p, amount, asBet) {
@@ -400,7 +421,7 @@ class Game {
         return;
       }
     }
-    this.endStreet();
+    this.hold(this.pace.street, () => this.endStreet());
   }
 
   armTurn() {
@@ -498,10 +519,16 @@ class Game {
       // All in: turn the hands up and run out the board.
       this.phase = 'runout';
       this.contenders().forEach(p => { p.shown = true; });
-      this.after(1500, () => { this.dealStreet(); this.endStreet(); });
+      this.after(this.pace.runout, () => {
+        this.dealStreet();
+        if (this.street < 3) return this.endStreet();
+        this.after(this.pace.runout / 2, () => this.showdown()); // let the last card land first
+        this.onChange();
+      });
       this.onChange();
       return;
     }
+    this.phase = 'betting';
     this.dealStreet();
     for (const p of this.contenders()) { p.acted = false; p.betAtAct = 0; if (p.label !== 'All in') p.label = ''; }
     this.currentBet = 0;
@@ -520,7 +547,7 @@ class Game {
     this.collect();
     const amount = this.pot();
     p.stack += amount;
-    this.finishHand([{ id: p.id, amount, text: `${p.name} wins ${amount.toLocaleString('en-US')}` }], 2500);
+    this.finishHand([{ id: p.id, amount, text: `${p.name} wins ${amount.toLocaleString('en-US')}` }], this.pace.foldedWin);
   }
 
   showdown() {
@@ -542,7 +569,7 @@ class Game {
       return { id: p.id, amount, text: `${p.name} wins ${amount.toLocaleString('en-US')} with ${handName(p.score)}` };
     });
     live.forEach(p => { p.label = handName(p.score).replace(/^an? /, ''); });
-    this.finishHand(wins, 6000);
+    this.finishHand(wins, this.pace.showdown);
   }
 
   finishHand(wins, delay) {
