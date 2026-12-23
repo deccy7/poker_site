@@ -86,14 +86,9 @@ label input { margin-top: 4px; color: var(--ink); font-size: 16px; }
 #msg { margin-top: 8px; min-height: 24px; font-weight: 600; color: #ffe3a6; text-shadow: 0 1px 3px rgba(0,0,0,.7); text-wrap: balance; }
 #stage { --cw: clamp(38px, min(5.6vw, 9.5vh), 72px); }
 .card {
-  width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: 6px; background: var(--card); color: var(--black);
-  position: relative; box-shadow: 0 2px 6px rgba(0,0,0,.45); flex: none; font-family: Georgia, serif; font-weight: 700; user-select: none;
+  width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: 6px; display: block; flex: none;
+  box-shadow: 0 2px 6px rgba(0,0,0,.45); user-select: none;
 }
-.card.red { color: var(--red); }
-.card i { font-style: normal; position: absolute; left: 9%; top: 4%; font-size: calc(var(--cw) * .46); line-height: 1; letter-spacing: -.06em; }
-.card u { text-decoration: none; position: absolute; right: 8%; bottom: 5%; font-size: calc(var(--cw) * .64); line-height: 1; }
-.hole .card u { bottom: auto; top: 4%; right: 7%; font-size: calc(var(--cw) * .48); }
-.card.back { background: repeating-linear-gradient(45deg, #7b1f2b 0 4px, #912a37 4px 8px); border: 3px solid var(--card); }
 .card.new { animation: deal .5s ease-out backwards; }
 @keyframes deal { from { opacity: 0; transform: translateY(-24px); } }
 .seat { position: absolute; transform: translate(-50%, -50%); width: clamp(92px, 12.5vw, 138px); z-index: 3; text-align: center; }
@@ -415,11 +410,42 @@ showMute();
 
 // ---- table ----
 const SUIT = { s: '♠', h: '♥', d: '♦', c: '♣' }, WORD = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' };
-function card(c, landsAt) { // landsAt: when the card's deal animation starts
+// Cards are painted as pictures, because some phone browsers recolour ordinary page elements in dark mode.
+const pictures = new Map(); // one finished picture per card, copied whenever it is needed
+function paint(c, hole) {
+  const key = c + (hole ? 'h' : ''), W = 216, H = 302;
+  if (pictures.has(key)) return pictures.get(key);
+  const cv = document.createElement('canvas'), x = cv.getContext('2d');
+  cv.width = W; cv.height = H;
+  const box = (inset, radius) => {
+    const a = inset, b = W - inset, t = inset, d = H - inset;
+    x.beginPath(); x.moveTo(a + radius, t); x.arcTo(b, t, b, d, radius); x.arcTo(b, d, a, d, radius);
+    x.arcTo(a, d, a, t, radius); x.arcTo(a, t, b, t, radius); x.closePath();
+  };
+  box(0, 20); x.fillStyle = '#fdfcf8'; x.fill();
+  if (!c) {
+    box(14, 8); x.clip(); x.fillStyle = '#7b1f2b'; x.fillRect(0, 0, W, H);
+    x.strokeStyle = '#912a37'; x.lineWidth = 13;
+    for (let k = -H; k < W; k += 36) { x.beginPath(); x.moveTo(k, H); x.lineTo(k + H, 0); x.stroke(); }
+  } else {
+    x.fillStyle = 'hd'.includes(c[1]) ? '#c4202f' : '#17191c';
+    x.textBaseline = 'alphabetic';
+    x.font = '700 100px Georgia, serif';
+    x.fillText(c[0] === 'T' ? '10' : c[0], 16, 88, hole ? 92 : 120);
+    x.textAlign = 'right';
+    x.font = `700 ${hole ? 104 : 140}px Georgia, serif`;
+    x.fillText(SUIT[c[1]], W - 14, hole ? 88 : H - 26);
+  }
+  pictures.set(key, cv);
+  return cv;
+}
+function card(c, landsAt, hole) { // landsAt: when the card's deal animation starts
   const delay = landsAt - performance.now(), isNew = delay > -500;
-  const e = el('div', 'card' + (c ? ('hd'.includes(c[1]) ? ' red' : '') : ' back') + (isNew ? ' new' : ''));
+  const e = el('canvas', 'card' + (isNew ? ' new' : '')), pic = paint(c, hole);
+  e.width = pic.width; e.height = pic.height;
+  e.getContext('2d').drawImage(pic, 0, 0);
   if (isNew) e.style.animationDelay = delay + 'ms';
-  if (c) { const r = c[0] === 'T' ? '10' : c[0]; e.append(el('i', '', r), el('u', '', SUIT[c[1]])); e.setAttribute('role', 'img'); e.setAttribute('aria-label', `${r} of ${WORD[c[1]]}`); }
+  if (c) { e.setAttribute('role', 'img'); e.setAttribute('aria-label', `${c[0] === 'T' ? '10' : c[0]} of ${WORD[c[1]]}`); }
   return e;
 }
 function place(e, angle, rx, ry) { e.style.left = 50 + rx * Math.cos(angle) + '%'; e.style.top = 50 + ry * Math.sin(angle) + '%'; }
@@ -447,7 +473,7 @@ function renderGame() {
     const mine = p.id === S.you, won = S.result && S.result.some(r => r.id === p.id);
     const seat = el('div', 'seat' + (mine ? ' me' : '') + (p.id === S.actor ? ' acting' : '') + (p.folded ? ' fold' : '') + (won ? ' won' : '') + (!p.connected ? ' gone' : ''));
     place(seat, a, portrait ? 38 : 42, portrait ? 41 : 38);
-    const hole = el('div', 'hole'); hole.append(...p.cards.map((c, k) => card(c, dealAt + (k * dealOrder.length + dealOrder.indexOf(p.id)) * DEAL_GAP)));
+    const hole = el('div', 'hole'); hole.append(...p.cards.map((c, k) => card(c, dealAt + (k * dealOrder.length + dealOrder.indexOf(p.id)) * DEAL_GAP, true)));
     const pod = el('div', 'pod');
     pod.append(el('div', 'name', p.name), el('div', 'stack', p.stack ? fmt(p.stack) : p.inHand && !S.result ? 'All in' : '0'),
       el('div', 'label', !p.connected ? 'Disconnected' : p.away ? 'Sitting out' : !p.inHand ? (p.stack ? 'Next hand' : 'Out of chips') : p.label));
