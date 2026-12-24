@@ -21,6 +21,8 @@ const DEFAULTS = {
 const MAX_PLAYERS = 9;
 const REBUY_DECISION_MS = 20000;
 const DISCONNECT_GRACE_MS = 5000;
+const THROW_GAP_MS = 5000; // how often one player can throw something
+const THROWS = ['poo', 'clap', 'tomato', 'beer', 'firework'];
 const AWAY_ACT_MS = 3000;
 // Table speed in milliseconds. Raise these to slow the game down.
 const PACE = {
@@ -155,6 +157,7 @@ class Game {
     this.schedule = schedule || ((fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); });
     this.players = [];
     this.hostId = null;
+    this.throwsOn = true;
     this.reset();
   }
 
@@ -585,6 +588,24 @@ class Game {
     this.onChange();
   }
 
+  // --- throwing things at each other: just for fun, never touches the hand ---
+  throwAt(id, target, kind, note) {
+    const p = this.get(id), q = this.get(target);
+    if (!this.throwsOn) throw new Error('The host has turned throwing off.');
+    if (this.status !== 'running') throw new Error('Wait until the game is running.');
+    if (!p || !q || q.out || p === q || !THROWS.includes(kind)) throw new Error('You cannot throw that.');
+    if (this.now() - (p.threwAt || 0) < THROW_GAP_MS) throw new Error('Reloading! Wait a few seconds before you throw again.');
+    p.threwAt = this.now();
+    const text = [...String(note || '').replace(/[\s\p{C}]+/gu, ' ').trim()].slice(0, 40).join('');
+    return { from: p.id, to: q.id, name: p.name, kind, note: text };
+  }
+
+  setThrows(id, on) {
+    this.requireHost(id);
+    this.throwsOn = !!on;
+    this.onChange();
+  }
+
   // --- what one player is allowed to see ---
   view(id) {
     const me = this.get(id);
@@ -597,7 +618,7 @@ class Game {
     const live = this.contenders();
     return {
       status: this.status, phase: this.phase, you: id, host: this.hostId, settings: this.settings,
-      pauseWanted: this.pauseWanted, handNo: this.handNo, board: this.board, pot: this.pot(),
+      throwsOn: this.throwsOn, pauseWanted: this.pauseWanted, handNo: this.handNo, board: this.board, pot: this.pot(),
       turn: this.turn, actor: this.actorId, turnLeft: this.phase === 'betting' ? Math.max(0, this.deadline - now) : 0,
       blinds: this.blinds, level: idx + 1, nextBlinds: this.levelAt(idx + 1),
       levelLeft: levelMs - (this.elapsed() % levelMs), clockOn: this.clockSince !== null,
