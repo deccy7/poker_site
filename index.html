@@ -123,6 +123,22 @@ dialog ol { list-style: none; padding: 0; margin: 0; }
 dialog li { display: flex; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700; } dialog li span:nth-child(2) { flex: 1; }
 
+/* throwing */
+.seat:not(.me) { cursor: pointer; }
+#fx { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+#fx > * { position: absolute; left: 0; top: 0; }
+#fx .thing { font-size: 46px; line-height: 1; width: 56px; height: 56px; margin: -28px 0 0 -28px; display: grid; place-items: center; }
+#fx .bit { border-radius: 50%; }
+#fx .note { background: #fff6dc; color: #241a12; border-radius: 10px; padding: 6px 11px; max-width: min(210px, 40vw); font-size: 15px; line-height: 1.3; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.55); overflow-wrap: anywhere; }
+#fx .note small { display: block; font-size: 12px; font-weight: 500; color: #6d5743; }
+#thrower { position: fixed; top: 64px; margin: 0 auto; z-index: 15; padding: 16px; width: min(380px, 94vw); min-width: 0; box-shadow: 0 12px 50px rgba(0,0,0,.7); }
+#thrower header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+#thrower h2 { font-size: 20px; margin: 0; overflow-wrap: anywhere; }
+#quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; } #quick button { font-weight: 500; padding: 4px 10px; }
+#things { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+#things button { padding: 6px 0; font-size: 12px; font-weight: 500; } #things span { display: block; font-size: 29px; line-height: 1.25; }
+.check { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--ink); } .check input { width: 20px; min-height: 20px; height: 20px; margin: 0; accent-color: var(--go); }
+
 @media (max-width: 720px) {
   .cols { grid-template-columns: 1fr; gap: 30px; }
   #levels input { padding: 4px 6px; } #levels td { padding: 3px 2px; }
@@ -175,6 +191,7 @@ dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700
       <ul id="lobbyPlayers"></ul>
       <button class="main" id="start">Start game</button>
       <p class="muted" id="lobbyNote"></p>
+      <label class="check" id="lobbyThrows"><input type="checkbox" class="throwsOn">Let players throw things at each other</label>
     </section>
     <section>
       <h2>Game settings</h2>
@@ -208,6 +225,7 @@ dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700
     <div id="table"></div>
     <div id="centre"><div id="pot"></div><div id="board"></div><div id="msg" aria-live="polite"></div></div>
     <div id="seats"></div>
+    <div id="fx" aria-live="polite"></div>
   </div>
   <footer id="bar">
     <span id="handText"></span>
@@ -221,6 +239,17 @@ dialog li span:first-child { width: 2.6em; color: var(--brass); font-weight: 700
 </main>
 
 <dialog id="places"><h2 id="placesTitle"></h2><ol id="placesList"></ol><div class="row"><button id="again" class="main">Play again</button><button id="closePlaces">Close</button></div></dialog>
+<dialog id="thrower" aria-labelledby="throwTitle">
+  <header><h2 id="throwTitle"></h2><button class="small" id="throwClose">Close</button></header>
+  <div id="throwBody">
+    <input id="note" maxlength="40" placeholder="Add a note (optional)" aria-label="Note" autocomplete="off" enterkeyhint="done">
+    <div id="quick"></div>
+    <div id="things"></div>
+  </div>
+  <p class="muted" id="throwOff" style="margin:0">The host has turned throwing off.</p>
+  <label class="check"><input type="checkbox" id="hideThrows">Hide throws on my screen</label>
+  <label class="check" id="hostThrows"><input type="checkbox" class="throwsOn">Host: allow throwing for everyone</label>
+</dialog>
 <div id="toast" role="alert" hidden></div>
 
 <script>
@@ -259,6 +288,7 @@ function enter(c, t) {
   if (stream) stream.close();
   stream = new EventSource(`/events?code=${code}&token=${token}`);
   stream.onmessage = e => { const prev = S; S = JSON.parse(e.data); noteDeal(prev); playSounds(prev); at = performance.now(); $('toast').hidden = $('toast').textContent.startsWith('Reconnecting') || $('toast').hidden; render(); };
+  stream.addEventListener('throw', e => showThrow(JSON.parse(e.data)));
   stream.addEventListener('removed', () => { leave('The host removed you from this game.'); });
   stream.onerror = () => {
     toast('Reconnecting…');
@@ -340,6 +370,7 @@ function renderLobby() {
     if (host && p.id !== S.you) { const b = el('button', 'small', 'Remove'); b.onclick = () => send('remove', { player: p.id }); li.append(b); }
     return li;
   }));
+  $('lobbyThrows').hidden = !host;
   $('start').hidden = !host; $('start').disabled = S.players.length < 2;
   $('lobbyNote').textContent = !host ? 'Waiting for the host to start the game.' : S.players.length < 2 ? 'You need at least two players to start.' : 'Seats are drawn at random when you start.';
   const key = JSON.stringify(S.settings);
@@ -472,6 +503,8 @@ function renderGame() {
     const p = live[(start + i) % live.length], a = Math.PI / 2 + i * 2 * Math.PI / live.length;
     const mine = p.id === S.you, won = S.result && S.result.some(r => r.id === p.id);
     const seat = el('div', 'seat' + (mine ? ' me' : '') + (p.id === S.actor ? ' acting' : '') + (p.folded ? ' fold' : '') + (won ? ' won' : '') + (!p.connected ? ' gone' : ''));
+    seat.dataset.id = p.id;
+    if (!mine) { seat.tabIndex = 0; seat.setAttribute('role', 'button'); seat.setAttribute('aria-label', `Throw something at ${p.name}`); }
     place(seat, a, portrait ? 38 : 42, portrait ? 41 : 38);
     const hole = el('div', 'hole'); hole.append(...p.cards.map((c, k) => card(c, dealAt + (k * dealOrder.length + dealOrder.indexOf(p.id)) * DEAL_GAP, true)));
     const pod = el('div', 'pod');
@@ -515,6 +548,7 @@ function renderBar(me, actor) {
     for (const i of ['slider', 'amount']) { $(i).min = o.min; $(i).max = o.max; $(i).step = 1; }
     setAmount(o.min);
     $('actions').querySelectorAll('button').forEach(b => { b.disabled = false; });
+    $('fold').disabled = !o.toCall; // no reason to fold when checking is free
   }
 }
 function setAmount(n, typing) {
@@ -537,12 +571,117 @@ async function act(type) {
   const amount = type === 'raise' ? setAmount(+$('amount').value) : 0;
   const buttons = $('actions').querySelectorAll('button');
   buttons.forEach(b => { b.disabled = true; }); // no double clicks
-  if (!await send('act', { type, amount, turn: S.turn })) buttons.forEach(b => { b.disabled = false; });
+  if (!await send('act', { type, amount, turn: S.turn })) { buttons.forEach(b => { b.disabled = false; }); $('fold').disabled = !!S.options && !S.options.toCall; }
 }
 $('fold').onclick = () => act('fold');
 $('call').onclick = () => act(S.options && S.options.toCall ? 'call' : 'check');
 $('raise').onclick = () => act('raise');
 $('pause').onclick = () => send('pause', { on: !S.pauseWanted });
+
+// ---- throwing things ----
+const THINGS = {
+  poo: ['💩', 'Shit', ['#6b4423', '#8a5a2e', '#4d2f17']], clap: ['👏', 'Applaud', ['#ffd45e', '#fff2c0', '#f5a93b']],
+  tomato: ['🍅', 'Tomato', ['#d3301f', '#f2583e', '#9c1c12']], beer: ['🍺', 'Beer', ['#f3b53a', '#fff3cf', '#ffd876']],
+  firework: ['🎆', 'Firework', ['#ff5d73', '#5ec8ff', '#ffe45c', '#8cff8a']],
+};
+let aimAt = null, hideThrows = store.get('hideThrows') === '1';
+for (const text of ['Nice hand', 'You donkey', 'So lucky', 'Total bluff', 'Thanks for the chips']) {
+  const b = el('button', 'small', text); b.type = 'button'; b.onclick = () => { $('note').value = text; }; $('quick').append(b);
+}
+for (const [kind, [icon, label]] of Object.entries(THINGS)) {
+  const b = el('button'); b.append(el('span', '', icon), label);
+  b.onclick = async () => {
+    const to = aimAt, note = $('note').value;
+    if (await send('throw', { to, kind, note })) closeThrower();
+  };
+  $('things').append(b);
+}
+function openThrower(id) {
+  const p = S.players.find(q => q.id === id);
+  if (!p || p.id === S.you) return;
+  aimAt = id; $('note').value = ''; $('throwTitle').textContent = `Throw at ${p.name}`;
+  updateThrower();
+  if (!$('thrower').open) $('thrower').show(); // not modal, so your turn buttons keep working
+  $('throwClose').focus({ preventScroll: true });
+}
+function closeThrower() { if ($('thrower').open) $('thrower').close(); }
+function updateThrower() {
+  document.querySelectorAll('.throwsOn').forEach(c => { c.checked = S.throwsOn; });
+  $('hideThrows').checked = hideThrows; $('hostThrows').hidden = S.you !== S.host;
+  $('throwBody').hidden = !S.throwsOn; $('throwOff').hidden = S.throwsOn;
+  if ($('thrower').open && (S.status !== 'running' || !S.players.some(p => p.id === aimAt && !p.out))) closeThrower();
+}
+document.querySelectorAll('.throwsOn').forEach(c => { c.onchange = () => send('throws', { on: c.checked }); });
+$('hideThrows').onchange = () => { hideThrows = $('hideThrows').checked; store.set('hideThrows', hideThrows ? '1' : '0'); };
+$('throwClose').onclick = closeThrower;
+$('note').onkeydown = e => { if (e.key === 'Enter') $('note').blur(); };
+addEventListener('keydown', e => { if (e.key === 'Escape') closeThrower(); });
+$('stage').onclick = e => { // the table redraws often, so look up what is under the tap
+  const hit = document.elementFromPoint(e.clientX, e.clientY), seat = hit && hit.closest('.seat');
+  if (seat && S.status === 'running') openThrower(seat.dataset.id); else closeThrower();
+};
+$('seats').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openThrower(e.target.closest('.seat').dataset.id); } };
+
+function noise(at, len, freq, vol) {
+  const buf = audio.createBuffer(1, audio.sampleRate * len, audio.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = vol; s.buffer = buf;
+  s.connect(f).connect(g).connect(audio.destination); s.start(audio.currentTime + at);
+}
+function throwSound(kind, at) {
+  if (muted || !audio || audio.state !== 'running') return;
+  if (kind === 'clap') for (let i = 0; i < 9; i++) noise(at + i * .11 + Math.random() * .03, .05, 3200, .3);
+  else if (kind === 'beer') { tone(1900, at, .35, .09, 'triangle'); tone(2850, at, .25, .06); noise(at + .08, .4, 1500, .12); }
+  else if (kind === 'firework') { noise(at, .7, 500, .7); for (let i = 0; i < 6; i++) noise(at + .25 + i * .07, .04, 4500, .15); }
+  else { noise(at, .22, kind === 'poo' ? 420 : 900, .8); tone(95, at, .16, .3); }
+}
+function showThrow(t) {
+  const seatOf = id => [...$('seats').children].find(n => n.dataset.id === id);
+  const target = S && S.status !== 'lobby' && seatOf(t.to);
+  if (hideThrows || document.hidden || !target || $('game').hidden) return;
+  const fx = $('fx'), area = $('stage').getBoundingClientRect(), pod = target.querySelector('.pod').getBoundingClientRect();
+  const mid = r => [r.left + r.width / 2 - area.left, r.top + r.height / 2 - area.top];
+  const [x, y] = mid(pod), source = seatOf(t.from);
+  // Players who are out throw from the bottom edge of the room
+  const [sx, sy] = source ? mid(source.querySelector('.pod').getBoundingClientRect()) : [area.width * .5, area.height + 30];
+  const [icon, , colours] = THINGS[t.kind], calm = matchMedia('(prefers-reduced-motion: reduce)').matches, fly = calm ? 0 : 750;
+  const at = (px, py, more = '') => `translate(${px}px, ${py}px) ${more}`;
+  const thing = el('div', 'thing', icon); fx.append(thing);
+  const spin = t.kind === 'clap' || t.kind === 'beer' ? 0 : 540, rise = Math.min(90, sy, y) + 20;
+  if (fly) thing.animate([
+    { transform: at(sx, sy, 'scale(.5)'), easing: 'ease-out' },
+    { transform: at((sx + x) / 2, Math.max(30, (sy + y) / 2 - rise), `rotate(${spin / 2}deg) scale(1.35)`), easing: 'ease-in' },
+    { transform: at(x, y, `rotate(${spin}deg) scale(1)`) }], { duration: fly });
+  thing.style.transform = at(x, y);
+  throwSound(t.kind, fly / 1000);
+  setTimeout(() => {
+    const splat = t.kind === 'poo' || t.kind === 'tomato';
+    if (!calm) for (let i = 0; i < 18; i++) {
+      const b = el('div', 'bit'), size = 5 + Math.random() * (splat ? 13 : 7), a = Math.random() * 6.283, d = 30 + Math.random() * 60;
+      b.style.width = b.style.height = size + 'px'; b.style.background = colours[i % colours.length]; fx.append(b);
+      const bx = x + Math.cos(a) * d, by = y + Math.sin(a) * d * .8;
+      b.animate([{ transform: at(x, y) }, { transform: at(bx, by), opacity: 1, offset: .3, easing: 'ease-in' },
+        { transform: at(bx, by + (splat ? 34 : t.kind === 'clap' ? -30 : 16)), opacity: 0 }], { duration: 1500, fill: 'forwards' });
+      setTimeout(() => b.remove(), 1500);
+    }
+    thing.animate(splat
+      ? [{ transform: at(x, y, 'scale(1.7, .6)') }, { transform: at(x, y, 'scale(1.15)'), offset: .15 }, { transform: at(x, y + 6, 'scale(1.1)'), opacity: 1, offset: .7 }, { transform: at(x, y + 26, 'scale(1, 1.15)'), opacity: 0 }]
+      : [0, 1, 2, 3, 4, 5].map(i => ({ transform: at(x, y, `scale(${i % 2 ? 1.4 : 1.05})`), opacity: 1 })).concat({ transform: at(x, y - 14), opacity: 0 }),
+    { duration: calm ? 1 : 2000, fill: calm ? 'none' : 'forwards' });
+    setTimeout(() => thing.remove(), 2000);
+
+    const note = el('div', 'note', t.note); note.prepend(el('small', '', t.name)); fx.append(note);
+    const w = note.offsetWidth, h = note.offsetHeight, top = target.getBoundingClientRect().top - area.top;
+    // Your own: beside your seat, clear of your cards. Others: under seats at the top, above seats at the bottom.
+    let nx = x - w / 2, ny = y < area.height / 2 ? y + pod.height / 2 + 6 : top - h - 6;
+    if (t.to === S.you) { nx = x + pod.width / 2 + 12; ny = y - h / 2; }
+    nx = Math.max(4, Math.min(area.width - w - 4, nx)); ny = Math.max(4, Math.min(area.height - h - 4, ny));
+    note.style.transform = at(nx, ny);
+    note.animate([{ opacity: 0 }, { opacity: 1, offset: .04 }, { opacity: 1, offset: .9 }, { opacity: 0 }], { duration: 5000, fill: 'forwards' });
+    setTimeout(() => note.remove(), 5000);
+  }, fly);
+}
 
 function showPlaces() {
   const done = S.status === 'finished', rows = [];
@@ -560,7 +699,11 @@ $('again').onclick = () => send('again');
 
 function render() {
   if (S.status === 'lobby') { finishedShown = false; seenHand = 0; if ($('places').open) $('places').close(); document.title = 'Poker for Jokers'; renderLobby(); }
-  else renderGame();
+  else {
+    renderGame();
+    if (S.status === 'running' && !store.get('throwHint')) { store.set('throwHint', '1'); toast('Tap a player to throw something at them.', true); }
+  }
+  updateThrower();
   tick();
 }
 function tick() {
