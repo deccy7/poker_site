@@ -22,6 +22,12 @@ If someone runs out of time, they check or fold. After two missed turns in a row
 If everyone is away or disconnected, the game and the blind clock pause until someone returns.
 **Move seat** copies a private link that opens your seat on another device. Don't share it.
 
+## Throwing things
+
+Tap a player to throw something at them or applaud, with an optional note of up to 40 characters.
+Each player can throw once every 5 seconds and can hide throws on their own screen.
+The host can turn throwing off for everyone. Notes are not stored.
+
 ## Host it
 
 Run it on any service that supports a long-running Node.js process:
