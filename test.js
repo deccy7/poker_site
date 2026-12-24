@@ -168,6 +168,15 @@ test('pause holds after the hand and stops the blind clock', () => {
   assert.equal(g.phase, 'paused'); const e = g.elapsed(); w.wait(600000); assert.equal(g.elapsed(), e);
   g.pause('a', false); assert.equal(g.phase, 'betting');
 });
+test('throwing: limits, checks and host switch, with no effect on the hand', () => {
+  const w = rig({ a: 1000, b: 1000, c: 1000 }), g = w.g; w.wait(1e6); const before = JSON.stringify(g.players.map(p => [p.stack, p.bet, p.folded])), turn = g.turn;
+  const t = g.throwAt('a', 'b', 'poo', '  You\n\u0000donkey ' + 'x'.repeat(100));
+  assert.equal([...t.note].length, 40); assert(t.note.startsWith('You donkey')); assert.equal(t.name, 'a');
+  assert.throws(() => g.throwAt('a', 'c', 'clap', ''), /Reloading/); w.wait(5000); assert.equal(g.throwAt('a', 'c', 'clap').note, '');
+  assert.throws(() => g.throwAt('b', 'b', 'poo', '')); assert.throws(() => g.throwAt('b', 'zz', 'poo', '')); assert.throws(() => g.throwAt('b', 'a', 'brick', ''));
+  assert.throws(() => g.setThrows('b', false)); g.setThrows('a', false); assert.throws(() => g.throwAt('b', 'a', 'poo', ''), /turned throwing off/);
+  assert.equal(JSON.stringify(g.players.map(p => [p.stack, p.bet, p.folded])), before); assert.equal(g.turn, turn);
+});
 test('bad settings are refused', () => {
   assert.throws(() => cleanSettings({ startChips: -5 })); assert.throws(() => cleanSettings({ levels: [[100, 50, 0]] }));
 });
