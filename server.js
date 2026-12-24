@@ -44,6 +44,11 @@ function broadcast(room) {
   });
 }
 
+// Something that happens once, such as a throw. Nothing is stored.
+function announce(room, event, data) {
+  for (const set of room.streams.values()) for (const res of set) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
 function addPlayer(room, name) {
   const id = crypto.randomBytes(6).toString('hex');
   const token = crypto.randomBytes(24).toString('hex'); // secret: proves who owns the seat
@@ -94,7 +99,7 @@ function handle(route, body, ip) {
   if (route === '/api/do') {
     const seat = findSeat(body.code, body.token);
     if (!seat) throw new Error('Your seat could not be found. Join the game again.');
-    const { room: { game }, id } = seat;
+    const { room, id } = seat, { game } = room;
     switch (body.op) {
       case 'act': game.act(id, body.type, body.amount, body.turn); break;
       case 'settings': game.configure(id, body.settings); break;
@@ -103,6 +108,8 @@ function handle(route, body, ip) {
       case 'remove': game.removePlayer(id, body.player); break;
       case 'rebuy': game.rebuy(id, body.accept === true); break;
       case 'back': game.back(id); break;
+      case 'throw': announce(room, 'throw', game.throwAt(id, body.to, body.kind, body.note)); break;
+      case 'throws': game.setThrows(id, body.on === true); break;
       case 'again': game.again(id); break;
       case 'ping': break;
       default: throw new Error('Unknown request.');
